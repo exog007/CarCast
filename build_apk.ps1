@@ -68,7 +68,15 @@ function Build-Module([string]$Name) {
         default { "com.carcast.$Name" }
     }
     $rawManifest = Get-Content -LiteralPath $Manifest -Raw -Encoding UTF8
-    $inject = ' package="' + $pkg + '" android:versionCode="1" android:versionName="1.0"'
+    # 版本号从模块的 build.gradle 读，避免这里和 Gradle 里两套数字对不上
+    $vc = "1"; $vn = "1.0"
+    $gradleFile = Join-Path $ModuleDir "build.gradle"
+    if (Test-Path $gradleFile) {
+        $g = Get-Content -LiteralPath $gradleFile -Raw -Encoding UTF8
+        if ($g -match 'versionCode\s+(\d+)') { $vc = $Matches[1] }
+        if ($g -match 'versionName\s+"([^"]+)"') { $vn = $Matches[1] }
+    }
+    $inject = ' package="' + $pkg + '" android:versionCode="' + $vc + '" android:versionName="' + $vn + '"'
     $patched = [regex]::Replace($rawManifest, '(<manifest\b[^>]*?xmlns:android="http://schemas.android.com/apk/res/android")', ('$1' + $inject), 'None')
     if ($patched -notmatch 'package=') { throw "[$Name] 清单注入 package 失败" }
     $TempManifest = Join-Path $Work "AndroidManifest.xml"

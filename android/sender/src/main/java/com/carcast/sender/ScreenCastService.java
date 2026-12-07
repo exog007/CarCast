@@ -60,7 +60,10 @@ public class ScreenCastService extends Service {
     private VideoEncoder videoEncoder;
     private AudioEncoder audioEncoder;
     private CastClient client;
-    private boolean casting;
+    private volatile boolean casting;
+
+    /** 每次开始/停止都自增，用来丢弃已经过期的后台连接结果 */
+    private volatile int sessionToken;
 
     // 采集参数，切换单应用 / 屏幕旋转后要按新尺寸重建
     private String targetHost;
@@ -250,64 +253,104 @@ public class ScreenCastService extends Service {
             int capH = capture[1];
             int capDpi = capture[2];
 
-            client = new CastClient(new CastClient.Listener() {
+            // 建立 TCP 连接和握手会阻塞，必须离开主线程（Android 7+ 主线程做网络会抛
+            // NetworkOnMainThreadException，表现就是刚点开始就失败、车机收不到任何连接）
+            final String hostToUse = this.targetHost;
+            final int portToUse = port;
+            final int wToUse = capW;
+            final int hToUse = capH;
+            final int dpiToUse = capDpi;
+            final int rotToUse = rotationDegrees;
+            final boolean audioToUse = audio;
+            final int token = ++sessionToken;
+
+            post("正在连接 " + hostToUse + ":" + portToUse + " …");
+
+            Thread connectThread = new Thread(new Runnable() {
                 @Override
-                public void onDisconnected(String reason) {
-                    post(reason);
-                    stopCasting();
-                    stopSelf();
-                }
-
-                @Override
-                public void onInfo(String msg) {
-                    post(msg);
-                }
-            });
-
-            int remoteWidth = client.connect(this.targetHost, port, Build.MODEL, capW, capH,
-                    capDpi, rotationDegrees, targetFps, targetAudio);
-            if (remoteWidth < 0) {
-                post("连不上车机 " + host + ":" + port + "，检查是否同一 Wi-Fi");
-                stopSelf();
-                return;
-            }
-
-            if (!startVideoPipeline(capW, capH, capDpi)) {
-                stopSelf();
-                return;
-            }
-
-            if (audio) {
-                audioEncoder = new AudioEncoder(new AudioEncoder.Sink() {
-                    @Override
-                    public void onConfig(byte[] asc) {
-                        if (client != null) {
-                            client.sendAudioConfig(asc);
+                public void run() {
+                    final CastClient c = new CastClient(new CastClient.Listener() {
+                        @Override
+                        public void onDisconnected(final String reason) {
+                            mainHandler.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    // 还在连接阶段的失败由 connect 返回值统一处理，这里只报断线
+                                    if (!casting) {
+                                        return;
+                                    }
+                                    post(reason);
+                                    stopCasting();
+                                    stopSelf();
+                                }
+                            });
                         }
-                    }
 
-                    @Override
-                    public void onFrame(byte[] data, int length, long ptsMs) {
-                        if (client != null) {
-                            client.sendAudioFrame(data, 0, length, ptsMs);
+                        @Override
+                        public void onInfo(String msg) {
+                            post(msg);
                         }
-                    }
+                    });
 
-                    @Override
-                    public void onMessage(String msg) {
-                        post(msg);
-                    }
-                });
-                if (audioEncoder.prepare(projection)) {
-                    audioEncoder.start();
-                } else {
-                    audioEncoder = null;
-                    post("当前系统不支持内录音频，只有画面");
+                    final int remoteWidth = c.connect(hostToUse, portToUse, Build.MODEL,
+                            wToUse, hToUse, dpiToUse, rotToUse, targetFps, audioToUse);
+
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (token != sessionToken) {
+                                c.close();
+                                return;
+                            }
+                            if (remoteWidth < 0) {
+                                post("连不上车机 " + hostToUse + ":" + portToUse
+                                        + "，确认手机和电脑在同一个局域网");
+                                stopCasting();
+                                stopSelf();
+                                return;
+                            }
+                            client = c;
+                            if (!startVideoPipeline(wToUse, hToUse, dpiToUse)) {
+                                stopCasting();
+                                stopSelf();
+                                return;
+                            }
+                            if (audioToUse) {
+                                audioEncoder = new AudioEncoder(new AudioEncoder.Sink() {
+                                    @Override
+                                    public void onConfig(byte[] asc) {
+                                        if (client != null) {
+                                            client.sendAudioConfig(asc);
+                                        }
+                                    }
+
+                                    @Override
+                                    public void onFrame(byte[] data, int length, long ptsMs) {
+                                        if (client != null) {
+                                            client.sendAudioFrame(data, 0, length, ptsMs);
+                                        }
+                                    }
+
+                                    @Override
+                                    public void onMessage(String msg) {
+                                        post(msg);
+                                    }
+                                });
+                                if (audioEncoder.prepare(projection)) {
+                                    audioEncoder.start();
+                                } else {
+                                    audioEncoder = null;
+                                    post("当前系统不支持内录音频，只有画面");
+                                }
+                            }
+                            casting = true;
+                            post("投屏中 " + wToUse + "x" + hToUse + " -> " + hostToUse);
+                        }
+                    });
                 }
-            }
-
-            casting = true;
-            post("投屏中 " + capW + "x" + capH + " -> " + host);
+            }, "carcast-connect");
+            connectThread.setDaemon(true);
+            connectThread.start();
         } catch (Exception e) {
             post("启动投屏失败: " + e.getMessage());
             stopCasting();
@@ -407,6 +450,7 @@ public class ScreenCastService extends Service {
 
     private void stopCasting() {
         casting = false;
+        sessionToken++;
         if (virtualDisplay != null) {
             try {
                 virtualDisplay.release();

@@ -49,6 +49,8 @@ public final class CastClient {
             socket.setTcpNoDelay(true);
             socket.setSendBufferSize(1024 * 1024);
             socket.connect(new InetSocketAddress(host, port), 6000);
+            // 握手阶段给个超时，车机接了但不回 ACK 时不至于一直挂着
+            socket.setSoTimeout(8000);
             InputStream in = socket.getInputStream();
             OutputStream out = socket.getOutputStream();
             writer = new PacketWriter(out);
@@ -67,6 +69,8 @@ public final class CastClient {
                 return -1;
             }
             open = true;
+            // 握手完成后进入长连接，读阻塞不能带超时
+            socket.setSoTimeout(0);
             startWatchdog(reader);
             if (listener != null) {
                 listener.onInfo("已连接车机，屏幕 " + CastProtocol.paramInt(payload, "w", 0)
