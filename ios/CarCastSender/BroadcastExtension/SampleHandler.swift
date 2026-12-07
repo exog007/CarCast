@@ -107,11 +107,11 @@ final class SampleHandler: RPBroadcastSampleHandler {
             return
         }
 
-        // 车机在回包里会说自己能解多大的画面，按它的来（自签版本就是靠这个拿到画质档位）
+        // 车机在回包里会说自己能解多大、收多快，按它的来（自签版本就是靠这个拿到画质档位）
         streamer.readHelloAck()
         let limit = CastConfig.effectiveMaxDim(local: maxDim, remote: streamer.remoteMaxDim)
-        if streamer.remoteMaxFps > 0, streamer.remoteMaxFps < targetFps {
-            targetFps = streamer.remoteMaxFps
+        if streamer.remoteMaxFps > 0 {
+            targetFps = min(60, max(1, streamer.remoteMaxFps))
         }
         if let capped = Self.scaled(size: CGSize(width: CGFloat(width), height: CGFloat(height)), limit: limit),
            capped.0 != width || capped.1 != height {
