@@ -2,6 +2,7 @@ import Foundation
 import VideoToolbox
 import CoreMedia
 import CoreVideo
+import CoreImage
 
 /// VideoToolbox 硬编 H.264，输出统一转成 Annex-B 后按协议推给车机。
 final class H264Encoder {
@@ -19,8 +20,9 @@ final class H264Encoder {
     private var lastPtsMs: UInt32 = 0
 
     /// 系统送来的画面往往比目标尺寸大（iPhone 普遍 1170x2532），
-    /// 这里用 VideoToolbox 自带的缩放器先缩到目标尺寸再编码，不然编码器尺寸对不上直接失败。
-    private var transferSession: VTPixelTransferSession?
+    /// 这里先缩到目标尺寸再编码，不然编码器尺寸对不上直接失败。
+    /// 用 CoreImage 而不是 VTPixelTransferSession：后者在广播扩展里要 iOS 16 才允许调用。
+    private let ciContext = CIContext(options: [CIContextOption.cacheIntermediates: false])
     private var scalePool: CVPixelBufferPool?
 
     /// 0=不转 1=90° 2=180° 3=270°
@@ -99,15 +101,6 @@ final class H264Encoder {
             && CVPixelBufferGetHeight(source) == Int(height) {
             return source
         }
-        if transferSession == nil {
-            var created: VTPixelTransferSession?
-            let status = VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault,
-                                                      pixelTransferSessionOut: &created)
-            if status != noErr {
-                return nil
-            }
-            transferSession = created
-        }
         if scalePool == nil {
             let attrs: [String: Any] = [
                 kCVPixelBufferPixelFormatTypeKey as String: CVPixelBufferGetPixelFormatType(source),
@@ -119,7 +112,7 @@ final class H264Encoder {
             CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attrs as CFDictionary, &created)
             scalePool = created
         }
-        guard let pool = scalePool, let session = transferSession else {
+        guard let pool = scalePool else {
             return nil
         }
         var destination: CVPixelBuffer?
@@ -127,8 +120,17 @@ final class H264Encoder {
         guard let output = destination else {
             return nil
         }
-        let status = VTPixelTransferSessionTransferImage(session, from: source, to: output)
-        return status == noErr ? output : nil
+        let image = CIImage(cvPixelBuffer: source)
+        let extent = image.extent
+        if extent.width <= 0 || extent.height <= 0 {
+            return nil
+        }
+        let ratio = CGFloat(width) / extent.width
+        let scaled = image.transformed(by: CGAffineTransform(scaleX: ratio, y: ratio))
+        let target = CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height))
+        ciContext.render(scaled, to: output, bounds: target,
+                         colorSpace: CGColorSpaceCreateDeviceRGB())
+        return output
     }
 
     private func handleEncodedFrame(_ buffer: CMSampleBuffer, flags: VTEncodeInfoFlags) {
@@ -237,7 +239,6 @@ final class H264Encoder {
             VTCompressionSessionInvalidate(session)
         }
         session = nil
-        transferSession = nil
         scalePool = nil
     }
 }
