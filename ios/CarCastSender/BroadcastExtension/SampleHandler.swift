@@ -60,8 +60,11 @@ final class SampleHandler: RPBroadcastSampleHandler {
     }
 
     private func setup(size: CGSize) {
-        let width = Int32(max(16, size.width.rounded()))
-        let height = Int32(max(16, size.height.rounded()))
+        // H.264 4:2:0 要求宽高为偶数，向下取整到偶数，避免个别机型编码器创建失败
+        let rawWidth = size.width.rounded()
+        let rawHeight = size.height.rounded()
+        let width = Int32(max(16, (rawWidth / 2).rounded(.down) * 2))
+        let height = Int32(max(16, (rawHeight / 2).rounded(.down) * 2))
 
         var host = CastConfig.loadHost().host
         var port = UInt16(CastConfig.loadHost().port)
@@ -112,10 +115,20 @@ final class SampleHandler: RPBroadcastSampleHandler {
 
     /// ReplayKit 送来的画面始终是设备物理方向，靠旋转标记让车机摆正
     private static func rotationQuadrant(from sampleBuffer: CMSampleBuffer) -> UInt8 {
+        // ReplayKit 的旋转标记 key，直接写字面量，避免不同 SDK 版本导入名不一致
+        let orientationKey = "RPVideoSampleOrientationKey"
         guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer,
-                                                                       createIfNecessary: false) as? [[CFString: Any]],
-              let raw = attachments.first?[kRPVideoSampleOrientationKey] as? NSNumber,
-              let orientation = CGImagePropertyOrientation(rawValue: raw.uint32Value) else {
+                                                                       createIfNecessary: false) as? [[AnyHashable: Any]] else {
+            return 0
+        }
+        var rawValue: UInt32 = 0
+        for dict in attachments {
+            if let number = dict[orientationKey] as? NSNumber {
+                rawValue = number.uint32Value
+                break
+            }
+        }
+        guard let orientation = CGImagePropertyOrientation(rawValue: rawValue) else {
             return 0
         }
         switch orientation {
