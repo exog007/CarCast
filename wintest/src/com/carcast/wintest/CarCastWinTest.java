@@ -135,28 +135,49 @@ public final class CarCastWinTest {
         return new SimpleDateFormat("HH:mm:ss").format(new Date());
     }
 
-    /** 列出本机局域网 IPv4，方便用户知道手机上该填哪个地址 */
+    /**
+     * 列出本机真正可用的局域网 IPv4。
+     * 过滤掉 VPN / 虚拟机 / 蓝牙 / 未拿到地址的 169.254.*，否则手机上填了这些地址必然连不上。
+     */
     static List<String> localIpv4() {
         List<String> out = new ArrayList<String>();
         try {
             Enumeration<NetworkInterface> ifs = NetworkInterface.getNetworkInterfaces();
             while (ifs != null && ifs.hasMoreElements()) {
                 NetworkInterface nif = ifs.nextElement();
-                if (!nif.isUp() || nif.isLoopback() || nif.isVirtual()) {
+                if (!nif.isUp() || nif.isLoopback()) {
                     continue;
                 }
+                String name = nif.getDisplayName() != null ? nif.getDisplayName() : nif.getName();
+                String lower = name.toLowerCase();
+                if (lower.contains("radmin") || lower.contains("vpn") || lower.contains("virtual")
+                        || lower.contains("vmware") || lower.contains("virtualbox") || lower.contains("hyper-v")
+                        || lower.contains("vethernet") || lower.contains("wsl") || lower.contains("tailscale")
+                        || lower.contains("zerotier") || lower.contains("bluetooth") || name.contains("蓝牙")
+                        || lower.startsWith("tap") || lower.startsWith("tun")) {
+                    continue;
+                }
+                boolean wifi = lower.contains("wlan") || lower.contains("wi-fi")
+                        || lower.contains("wireless") || name.contains("无线");
+                boolean wired = name.contains("以太网") || lower.contains("ethernet");
+                String tag = wifi ? " [Wi-Fi]" : (wired ? " [有线]" : "");
                 Enumeration<InetAddress> addrs = nif.getInetAddresses();
                 while (addrs.hasMoreElements()) {
                     InetAddress a = addrs.nextElement();
-                    if (a instanceof Inet4Address && !a.isLoopbackAddress()) {
-                        out.add(a.getHostAddress());
+                    if (!(a instanceof Inet4Address) || a.isLoopbackAddress()) {
+                        continue;
                     }
+                    String ip = a.getHostAddress();
+                    if (ip.startsWith("169.254.")) {
+                        continue;
+                    }
+                    out.add(ip + " (" + name + ")" + tag);
                 }
             }
         } catch (Exception ignored) {
         }
         if (out.isEmpty()) {
-            out.add("127.0.0.1");
+            out.add("未发现可用局域网地址（检查网线/Wi-Fi 是否真的连上了路由）");
         }
         return out;
     }
@@ -632,6 +653,9 @@ public final class CarCastWinTest {
             stats.start();
 
             cb.log("已开始监听端口 " + opts.port + "，模式 " + opts.mode());
+            for (String ip : localIpv4()) {
+                cb.log("手机端请填：" + ip);
+            }
         }
 
         void stop() {
