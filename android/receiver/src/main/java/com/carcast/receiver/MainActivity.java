@@ -1,6 +1,7 @@
 package com.carcast.receiver;
 
 import android.app.Activity;
+import android.content.SharedPreferences;
 import android.graphics.Point;
 import android.graphics.SurfaceTexture;
 import android.os.Bundle;
@@ -8,9 +9,13 @@ import android.util.Log;
 import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 import com.carcast.proto.CastProtocol;
@@ -38,6 +43,15 @@ public class MainActivity extends Activity implements CastServer.Listener {
     private boolean autoRotate = true;
     private boolean audioMuted;
 
+    // 下发画质上限：手机端（尤其 iOS 自签版）没法自己选，就由车机说了算
+    private static final String[] RES_LABELS = {"480P", "720P", "1080P", "原始"};
+    private static final int[] RES_VALUES = {854, 1280, 1920, 0};
+    private static final String[] FPS_LABELS = {"15 帧", "24 帧", "30 帧", "60 帧"};
+    private static final int[] FPS_VALUES = {15, 24, 30, 60};
+    private Spinner spRes;
+    private Spinner spFps;
+    private SharedPreferences prefs;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -56,12 +70,14 @@ public class MainActivity extends Activity implements CastServer.Listener {
 
         Point size = getScreenSize();
 
+        prefs = getSharedPreferences("carcast_receiver", MODE_PRIVATE);
         tvIp.setText(NetUtil.getLocalIpv4() + ":" + CastProtocol.DEFAULT_PORT);
 
         server = new CastServer(this);
         server.setScreenSize(size.x, size.y);
         server.setAudioEnabled(true);
         server.setAutoRotate(true);
+        applyQualityFromPrefs();
         server.start();
 
         String deviceName = android.os.Build.MODEL + " 车机";
@@ -132,7 +148,74 @@ public class MainActivity extends Activity implements CastServer.Listener {
             }
         });
 
+        setupQualitySpinners();
         updateRotateLabel();
+    }
+
+    /** 面板最上面加两个下拉：手机端连上来时按这里的档位推流 */
+    private void setupQualitySpinners() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
+        TextView label = new TextView(this);
+        label.setText("画质 ");
+        label.setTextColor(0xFFFFFFFF);
+        label.setTextSize(13f);
+        row.addView(label);
+
+        spRes = new Spinner(this);
+        ArrayAdapter<String> resAdapter = new ArrayAdapter<String>(this,
+                android.R.layout.simple_spinner_item, RES_LABELS);
+        resAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spRes.setAdapter(resAdapter);
+        row.addView(spRes);
+
+        TextView gap = new TextView(this);
+        gap.setText("   ");
+        row.addView(gap);
+
+        spFps = new Spinner(this);
+        ArrayAdapter<String> fpsAdapter = new ArrayAdapter<String>(this,
+                android.R.layout.simple_spinner_item, FPS_LABELS);
+        fpsAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spFps.setAdapter(fpsAdapter);
+        row.addView(spFps);
+
+        panel.addView(row, 0);
+
+        int resIndex = prefs.getInt("resIndex", 1);
+        int fpsIndex = prefs.getInt("fpsIndex", 2);
+        spRes.setSelection(Math.max(0, Math.min(RES_VALUES.length - 1, resIndex)), false);
+        spFps.setSelection(Math.max(0, Math.min(FPS_VALUES.length - 1, fpsIndex)), false);
+
+        AdapterView.OnItemSelectedListener changed = new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                prefs.edit()
+                        .putInt("resIndex", spRes.getSelectedItemPosition())
+                        .putInt("fpsIndex", spFps.getSelectedItemPosition())
+                        .apply();
+                applyQualityFromPrefs();
+                tvStatus.setText("画质下限已设为 " + RES_LABELS[spRes.getSelectedItemPosition()]
+                        + " · " + FPS_LABELS[spFps.getSelectedItemPosition()]
+                        + "（下次连接生效）");
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        };
+        spRes.setOnItemSelectedListener(changed);
+        spFps.setOnItemSelectedListener(changed);
+    }
+
+    private void applyQualityFromPrefs() {
+        int resIndex = Math.max(0, Math.min(RES_VALUES.length - 1, prefs.getInt("resIndex", 1)));
+        int fpsIndex = Math.max(0, Math.min(FPS_VALUES.length - 1, prefs.getInt("fpsIndex", 2)));
+        if (server != null) {
+            server.setQuality(RES_VALUES[resIndex], FPS_VALUES[fpsIndex]);
+        }
     }
 
     private void updateRotateLabel() {

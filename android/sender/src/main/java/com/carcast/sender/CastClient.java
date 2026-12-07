@@ -29,6 +29,18 @@ public final class CastClient {
     private Thread watchdog;
     private int rotationQuadrant;
 
+    /** 车机在握手回包里下发的画质上限，0 表示不限 */
+    private volatile int remoteMaxDim;
+    private volatile int remoteMaxFps;
+
+    public int getRemoteMaxDim() {
+        return remoteMaxDim;
+    }
+
+    public int getRemoteMaxFps() {
+        return remoteMaxFps;
+    }
+
     public CastClient(Listener listener) {
         this.listener = listener;
     }
@@ -69,6 +81,9 @@ public final class CastClient {
                 return -1;
             }
             open = true;
+            // 车机告诉我们的画质上限，超出就按它缩小，不然车机解不动
+            remoteMaxDim = CastProtocol.paramInt(payload, "maxdim", 0);
+            remoteMaxFps = CastProtocol.paramInt(payload, "fps", 0);
             // 握手完成后进入长连接，读阻塞不能带超时
             socket.setSoTimeout(0);
             startWatchdog(reader);

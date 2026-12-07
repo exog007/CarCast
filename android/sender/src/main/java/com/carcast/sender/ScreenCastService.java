@@ -310,7 +310,36 @@ public class ScreenCastService extends Service {
                                 return;
                             }
                             client = c;
-                            if (!startVideoPipeline(wToUse, hToUse, dpiToUse)) {
+
+                            // 车机在回包里可能要求更小的分辨率/帧率，按它的来
+                            int finalW = wToUse;
+                            int finalH = hToUse;
+                            int finalDpi = dpiToUse;
+                            int finalFps = targetFps;
+                            boolean renegotiate = false;
+
+                            int remoteMax = c.getRemoteMaxDim();
+                            int remoteFps = c.getRemoteMaxFps();
+                            if (remoteMax > 0 && Math.max(wToUse, hToUse) > remoteMax) {
+                                int[] capped = scaleTo(wToUse, hToUse, dpiToUse, remoteMax);
+                                finalW = capped[0];
+                                finalH = capped[1];
+                                finalDpi = capped[2];
+                                renegotiate = true;
+                            }
+                            if (remoteFps > 0 && remoteFps < finalFps) {
+                                finalFps = remoteFps;
+                                renegotiate = true;
+                            }
+                            if (renegotiate) {
+                                post("车机要求 " + (remoteMax > 0 ? remoteMax + "P 级" : "原尺寸")
+                                        + " / " + finalFps + " 帧，已按它调整");
+                                targetFps = finalFps;
+                                c.sendHello(Build.MODEL, finalW, finalH, finalDpi,
+                                        rotToUse, finalFps, audioToUse);
+                            }
+
+                            if (!startVideoPipeline(finalW, finalH, finalDpi)) {
                                 stopCasting();
                                 stopSelf();
                                 return;
@@ -344,7 +373,7 @@ public class ScreenCastService extends Service {
                                 }
                             }
                             casting = true;
-                            post("投屏中 " + wToUse + "x" + hToUse + " -> " + hostToUse);
+                            post("投屏中 " + finalW + "x" + finalH + " -> " + hostToUse);
                         }
                     });
                 }
@@ -364,6 +393,22 @@ public class ScreenCastService extends Service {
         int longest = Math.max(srcW, srcH);
         if (targetMaxDim > 0 && longest > targetMaxDim) {
             scale = targetMaxDim / (float) longest;
+        }
+        int w = align16((int) (srcW * scale));
+        int h = align16((int) (srcH * scale));
+        int dpi = (int) (srcDpi * scale);
+        if (dpi <= 0) {
+            dpi = 160;
+        }
+        return new int[]{w, h, dpi};
+    }
+
+    /** 按指定最长边缩放，并对齐到 16 的倍数（车机要求的尺寸） */
+    private int[] scaleTo(int srcW, int srcH, int srcDpi, int limit) {
+        float scale = 1f;
+        int longest = Math.max(srcW, srcH);
+        if (limit > 0 && longest > limit) {
+            scale = limit / (float) longest;
         }
         int w = align16((int) (srcW * scale));
         int h = align16((int) (srcH * scale));

@@ -194,6 +194,10 @@ public final class CarCastWinTest {
         String ffplay;
         String ffmpeg;
 
+        /** 本机愿意解的最大分辨率（最长边，0=不限）和帧率，握手时告诉发送端 */
+        int maxDim = 1280;
+        int maxFps = 30;
+
         static Options parse(String[] args) {
             Options o = new Options();
             for (int i = 0; i < args.length; i++) {
@@ -208,6 +212,10 @@ public final class CarCastWinTest {
                     o.ffplay = args[++i];
                 } else if ("--ffmpeg".equals(a) && i + 1 < args.length) {
                     o.ffmpeg = args[++i];
+                } else if ("--maxdim".equals(a) && i + 1 < args.length) {
+                    o.maxDim = Integer.parseInt(args[++i]);
+                } else if ("--maxfps".equals(a) && i + 1 < args.length) {
+                    o.maxFps = Integer.parseInt(args[++i]);
                 }
             }
             return o;
@@ -854,8 +862,9 @@ public final class CarCastWinTest {
                             int rot = CastProtocol.paramInt(payload, "rot", 0);
                             int fps = CastProtocol.paramInt(payload, "fps", 0);
                             String ack = CastProtocol.encodeParams(
-                                    new String[]{"ok", "w", "h", "port", "v"},
-                                    new Object[]{1, 1280, 720, opts.port, CastProtocol.VERSION});
+                                    new String[]{"ok", "w", "h", "port", "v", "maxdim", "fps"},
+                                    new Object[]{1, 1280, 720, opts.port, CastProtocol.VERSION,
+                                            opts.maxDim, opts.maxFps});
                             writer.writeText(CastProtocol.TYPE_HELLO_ACK, ack);
                             cb.peer(name, ip, true);
                             cb.log("握手成功：" + name + " " + width + "x" + height
@@ -1055,6 +1064,12 @@ public final class CarCastWinTest {
         private final JButton stopBtn = new JButton("停止");
         private final JButton chooseBtn = new JButton("选 ffmpeg/ffplay");
         private final VideoPanel videoPanel = new VideoPanel();
+        private final javax.swing.JComboBox<String> resBox =
+                new javax.swing.JComboBox<String>(new String[]{"480P", "720P", "1080P", "原始"});
+        private final javax.swing.JComboBox<String> fpsBox =
+                new javax.swing.JComboBox<String>(new String[]{"15", "24", "30", "60"});
+        private static final int[] RES_VALUES = {854, 1280, 1920, 0};
+        private static final int[] FPS_VALUES = {15, 24, 30, 60};
         private Receiver receiver;
 
         MainWindow(final Options opts) {
@@ -1072,6 +1087,11 @@ public final class CarCastWinTest {
             top.add(chooseBtn);
             top.add(new JLabel("|"));
             top.add(ipLabel);
+            top.add(new JLabel("   要求手机推"));
+            top.add(resBox);
+            top.add(fpsBox);
+            resBox.setSelectedItem("720P");
+            fpsBox.setSelectedItem("30");
 
             logArea.setEditable(false);
             logArea.setFont(new Font("Consolas", Font.PLAIN, 13));
@@ -1135,6 +1155,10 @@ public final class CarCastWinTest {
                 append("端口不合法");
                 return;
             }
+            opts.maxDim = RES_VALUES[Math.max(0, resBox.getSelectedIndex())];
+            opts.maxFps = FPS_VALUES[Math.max(0, fpsBox.getSelectedIndex())];
+            append("已要求手机端推 " + resBox.getSelectedItem() + " / "
+                    + fpsBox.getSelectedItem() + " 帧");
             receiver = new Receiver(opts, new Receiver.Callback() {
                 @Override
                 public void log(String msg) {

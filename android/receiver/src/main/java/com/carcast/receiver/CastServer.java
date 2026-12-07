@@ -184,8 +184,9 @@ public final class CastServer {
                             dHeight = h;
                             decoder.setDeclaredSize(w, h, rot);
                             String ack = CastProtocol.encodeParams(
-                                    new String[]{"ok", "w", "h", "port", "v"},
-                                    new Object[]{1, screenSize.x, screenSize.y, port, CastProtocol.VERSION});
+                                    new String[]{"ok", "w", "h", "port", "v", "maxdim", "fps"},
+                                    new Object[]{1, screenSize.x, screenSize.y, port,
+                                            CastProtocol.VERSION, maxDim, maxFps});
                             writer.writeText(CastProtocol.TYPE_HELLO_ACK, ack);
                             if (listener != null) {
                                 listener.onClientChanged(peerName, peerIp, true);
@@ -259,6 +260,15 @@ public final class CastServer {
 
     private volatile boolean audioEnabled = true;
     private volatile boolean autoRotate = true;
+
+    /** 本机愿意解的最大分辨率（最长边，0=不限）和帧率，握手时下发给发送端 */
+    private volatile int maxDim = 1280;
+    private volatile int maxFps = 30;
+
+    public void setQuality(int maxDim, int maxFps) {
+        this.maxDim = maxDim;
+        this.maxFps = maxFps;
+    }
 
     public void setAudioEnabled(boolean enabled) {
         audioEnabled = enabled;

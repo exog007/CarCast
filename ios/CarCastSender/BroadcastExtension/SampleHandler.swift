@@ -85,8 +85,8 @@ final class SampleHandler: RPBroadcastSampleHandler {
                 rawHeight = (rawHeight * scale).rounded()
             }
         }
-        let width = Int32(max(16, (rawWidth / 2).rounded(.down) * 2))
-        let height = Int32(max(16, (rawHeight / 2).rounded(.down) * 2))
+        var width = Int32(max(16, (rawWidth / 2).rounded(.down) * 2))
+        var height = Int32(max(16, (rawHeight / 2).rounded(.down) * 2))
 
         var host = CastConfig.loadHost().host
         var port = UInt16(CastConfig.loadHost().port)
@@ -105,6 +105,22 @@ final class SampleHandler: RPBroadcastSampleHandler {
             connecting = false
             lock.unlock()
             return
+        }
+
+        // 车机在回包里会说自己能解多大的画面，按它的来（自签版本就是靠这个拿到画质档位）
+        streamer.readHelloAck()
+        let limit = CastConfig.effectiveMaxDim(local: maxDim, remote: streamer.remoteMaxDim)
+        if streamer.remoteMaxFps > 0, streamer.remoteMaxFps < targetFps {
+            targetFps = streamer.remoteMaxFps
+        }
+        if let capped = Self.scaled(size: CGSize(width: CGFloat(width), height: CGFloat(height)), limit: limit),
+           capped.0 != width || capped.1 != height {
+            width = capped.0
+            height = capped.1
+            streamer.sendHello(name: UIDevice.current.name,
+                               width: Int(width), height: Int(height),
+                               dpi: 160, rotation: 0, fps: targetFps, audio: false)
+            NSLog("[CarCast] 车机要求最大 %d，改为 %dx%d @%dfps", limit, width, height, targetFps)
         }
 
         // 码率按分辨率估算，720P 约 3Mbps，1080P 约 6Mbps；高帧率再加一半，封顶 8Mbps
@@ -126,6 +142,21 @@ final class SampleHandler: RPBroadcastSampleHandler {
         self.connecting = false
         lock.unlock()
         NSLog("[CarCast] streaming to %@:%d at %dx%d", host, Int(port), width, height)
+    }
+
+    /// 按最长边上限算目标尺寸，返回 nil 表示不用缩
+    private static func scaled(size: CGSize, limit: Int) -> (Int32, Int32)? {
+        guard limit > 0 else {
+            return nil
+        }
+        let longest = max(size.width, size.height)
+        if longest <= CGFloat(limit) {
+            return nil
+        }
+        let scale = CGFloat(limit) / longest
+        let w = Int32(max(16, ((size.width * scale) / 2).rounded(.down) * 2))
+        let h = Int32(max(16, ((size.height * scale) / 2).rounded(.down) * 2))
+        return (w, h)
     }
 
     private static func pixelSize(of sampleBuffer: CMSampleBuffer) -> CGSize {

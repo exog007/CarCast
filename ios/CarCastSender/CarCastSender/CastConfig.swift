@@ -15,9 +15,20 @@ enum CastConfig {
     static let defaultHost = "192.168.100.38"
 
     /// 默认分辨率上限（最长边像素，0 表示不压缩用原始分辨率）和帧率。
-    /// 出包时可以按包覆盖，见 GitHub Actions 的 maxdim / fps 参数。
-    static let defaultMaxDim = 1280
+    /// 0 表示听车机的：车机在握手回包里下发 maxdim / fps，手机按它自适应。
+    static let defaultMaxDim = 0
     static let defaultFps = 30
+
+    /// 本地设置和车机下发的上限，取更严的那个；0 表示不限
+    static func effectiveMaxDim(local: Int, remote: Int) -> Int {
+        if local <= 0 {
+            return remote
+        }
+        if remote <= 0 {
+            return local
+        }
+        return min(local, remote)
+    }
     static let defaultPort = CastPacket.defaultPort
 
     /// App 与广播扩展共享的 App Group ID，没开启就保持原样

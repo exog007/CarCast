@@ -109,8 +109,8 @@ final class MainViewController: UIViewController {
         qualityNote.numberOfLines = 0
         qualityNote.font = .systemFont(ofSize: 12)
         qualityNote.textColor = .secondaryLabel
-        qualityNote.text = "车机性能一般选 720P + 30 帧。\n"
-            + "免费账号自签时扩展读不到这里的档位，实际生效的是出包时写死的值（见包名）。"
+        qualityNote.text = "画质以车机端设置为准：车机连上后会告诉手机它能解多大，自动适配。\n"
+            + "这里的选项只在付费开发者账号（有 App Group）时生效。"
         stack.addArrangedSubview(qualityNote)
 
         let picker = RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 240, height: 56))
