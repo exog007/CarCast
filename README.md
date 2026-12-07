@@ -62,6 +62,16 @@ CarCast/
    - **iPhone**：见 `ios/CarCastSender/SETUP.md`，用 Xcode 编译自签安装后，从控制中心「屏幕镜像/开始直播」发起。
 4. 画面方向不对，按车机端左上角的「旋转」按钮，一次转 90°。
 
+## 先在 Windows 上测试（不用上车机）
+
+`dist\CarCast-WinTest.zip` 是专门用来验证链路的：
+
+1. 解压后双击 `CarCast-WinTest.bat`，窗口里会显示本机 IP
+2. 点「开始监听」
+3. 手机端地址填这个 IP 开始投屏，画面直接出现在窗口左边，右侧是日志和实时 fps / 码率
+
+画面由 ffmpeg 解码后内嵌显示。没有 ffmpeg 就跑一下 `setup_ffmpeg.ps1`（走清华镜像，几秒下完），或者手动指定 ffmpeg.exe。
+
 ## 挂后台 / 只投一个 App
 
 **投屏期间可以随便切 App**。投屏跑在前台服务里，按 Home、锁屏外切来切去都不会断，车机画面跟着手机当前画面走，不会停留在 CarCast 自己的界面上。
