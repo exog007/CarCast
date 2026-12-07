@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CarCast 发送端</string>
+    <string name="subtitle">把手机画面投到车机中控屏</string>
+    <string name="found_title">发现的车机</string>
+    <string name="searching">正在搜索同一 Wi-Fi 下的车机…\n（也可以手动填 IP）</string>
+    <string name="ip_title">车机地址</string>
+    <string name="ip_hint">例如 192.168.1.23</string>
+    <string name="quality_title">画质</string>
+    <string name="q_720">流畅 · 720P / 2.5Mbps（车机性能一般选这个）</string>
+    <string name="q_1080">高清 · 1080P / 5Mbps</string>
+    <string name="q_1440">超清 · 1440P / 10Mbps（要求车机 Wi-Fi 够快）</string>
+    <string name="audio_option">同时把手机声音送到车机（Android 10+）</string>
+    <string name="start_cast">开始投屏</string>
+    <string name="stop_cast">停止投屏</string>
+    <string name="tips">使用提示：\n1. 车机端先打开 CarCast 车机端，屏幕上会显示地址\n2. 手机和车机连同一个 Wi-Fi；车里没 Wi-Fi 就用手机开热点让车机连\n3. 横屏使用效果更好，竖屏会自动旋转适配\n4. 想只投某一个 App（手机还能正常干别的）：系统弹窗里选「单个应用」，仅 Android 14 及以上支持\n5. 投屏期间按 Home 或切到别的 App 不会中断，画面会跟着变\n6. iPhone 请用 iOS 版 CarCast（自签安装）</string>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CarCast 车机端</string>
+    <string name="waiting">等待手机投屏…\n\n手机和车机连同一个 Wi-Fi\n或用手机热点让车机连上</string>
+    <string name="rotate">旋转</string>
+    <string name="audio_on">声音:开</string>
+    <string name="audio_off">声音:关</string>
+    <string name="hide">隐藏</string>
+    <string name="hint">iPhone：CarCast 发送端 App → 开始直播；安卓：CarCast 发送端 → 开始投屏</string>
+</resources>

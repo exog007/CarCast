@@ -1,0 +1,14 @@
+# 构建产物
+build/
+out/
+keystore/
+android/.gradle/
+android/local.properties
+android/*/build/
+*.apk
+*.log
+
+# IDE
+.idea/
+*.iml
+.DS_Store

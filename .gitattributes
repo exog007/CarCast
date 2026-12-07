@@ -1,0 +1,15 @@
+* text=auto
+
+# 脚本换行符必须固定，否则在 Mac / GitHub runner 上跑会报 $'\r'
+*.sh   text eol=lf
+*.ps1  text eol=crlf
+*.yml  text eol=lf
+*.yaml text eol=lf
+*.pbxproj text eol=lf
+
+# 二进制别让 git 改
+*.apk binary
+*.ipa binary
+*.jar binary
+*.jks binary
+*.png binary

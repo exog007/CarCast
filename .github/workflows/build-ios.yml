@@ -1,0 +1,156 @@
+name: Build iOS IPA
+
+# 用途：在 GitHub 的 macOS runner 上生成 ipa
+# - unsigned：免签名，产物需要用 Sideloadly / AltStore / 爱思助手 用自己的 Apple ID 重签
+# - signed  ：需要在仓库 Secrets 里配好证书和描述文件（见 README）
+
+on:
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: '签名构建（需要配好 Secrets，否则只用 unsigned）'
+        type: boolean
+        default: false
+  push:
+    branches: [ main ]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/build-ios.yml'
+
+jobs:
+  unsigned:
+    name: 未签名 ipa
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: Xcode 版本
+        run: |
+          xcodebuild -version
+          xcode-select -p
+
+      - name: 安装 xcodegen
+        run: brew install xcodegen
+
+      - name: 生成 Xcode 工程
+        working-directory: ios/CarCastSender
+        run: xcodegen generate --spec project.yml
+
+      - name: 编译（不签名）
+        working-directory: ios/CarCastSender
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project CarCastSender.xcodeproj \
+            -scheme CarCastSender \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: 打包成 ipa
+        working-directory: ios/CarCastSender
+        run: |
+          set -e
+          APP=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP" ]; then
+            echo "没找到 .app，编译大概率失败了，看上一步日志"
+            exit 1
+          fi
+          echo "app = $APP"
+          rm -rf build/Payload
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          ( cd build && zip -qry CarCast-unsigned.ipa Payload )
+          ls -lh build/CarCast-unsigned.ipa
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarCast-unsigned-ipa
+          path: ios/CarCastSender/build/CarCast-unsigned.ipa
+          if-no-files-found: error
+
+  signed:
+    name: 已签名 ipa
+    if: ${{ inputs.sign == true }}
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 xcodegen
+        run: brew install xcodegen
+
+      - name: 导入签名证书
+        env:
+          CERT_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          set -e
+          if [ -z "$CERT_BASE64" ]; then
+            echo "缺少 BUILD_CERTIFICATE_BASE64，跳过签名构建"
+            exit 1
+          fi
+          CERT_PATH=$RUNNER_TEMP/cert.p12
+          KEYCHAIN=$RUNNER_TEMP/app-signing.keychain-db
+          echo -n "$CERT_BASE64" | base64 --decode -o "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$CERT_PATH" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychain -d user -s "$KEYCHAIN"
+
+      - name: 安装描述文件
+        env:
+          PROFILE_BASE64: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -e
+          if [ -z "$PROFILE_BASE64" ]; then
+            echo "缺少 PROVISIONING_PROFILE_BASE64"
+            exit 1
+          fi
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          echo -n "$PROFILE_BASE64" | base64 --decode -o ~/Library/MobileDevice/Provisioning\ Profiles/carcast.mobileprovision
+
+      - name: 生成工程并编译
+        working-directory: ios/CarCastSender
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -e
+          xcodegen generate --spec project.yml
+          xcodebuild \
+            -project CarCastSender.xcodeproj \
+            -scheme CarCastSender \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath build/CarCastSender.xcarchive \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_STYLE=Manual \
+            archive
+
+      - name: 导出 ipa
+        working-directory: ios/CarCastSender
+        run: |
+          set -e
+          xcodebuild -exportArchive \
+            -archivePath build/CarCastSender.xcarchive \
+            -exportOptionsPlist ExportOptions.plist \
+            -exportPath build/ipa
+          ls -lh build/ipa
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarCast-signed-ipa
+          path: ios/CarCastSender/build/ipa/*.ipa
+          if-no-files-found: error
