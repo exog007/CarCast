@@ -3,6 +3,7 @@ package com.carcast.sender;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -29,12 +30,17 @@ public class MainActivity extends Activity implements ScreenCastService.StatusLi
     private TextView tvStatus;
     private Button btnCast;
     private RadioGroup rgQuality;
+    private RadioGroup rgFps;
     private CheckBox cbAudio;
 
     private DiscoveryListener discovery;
     private String lastFoundIp;
 
+    private SharedPreferences prefs;
+
+    // 分辨率基准值：maxDim 是最长边，bitrate 是 30 帧下的基准码率
     private int maxDim = 1280;
+    private int baseBitrate = 2500000;
     private int bitrate = 2500000;
     private int fps = 30;
     private boolean casting;
@@ -49,23 +55,58 @@ public class MainActivity extends Activity implements ScreenCastService.StatusLi
         tvStatus = (TextView) findViewById(R.id.tv_status);
         btnCast = (Button) findViewById(R.id.btn_cast);
         rgQuality = (RadioGroup) findViewById(R.id.rg_quality);
+        rgFps = (RadioGroup) findViewById(R.id.rg_fps);
         cbAudio = (CheckBox) findViewById(R.id.cb_audio);
+        prefs = getSharedPreferences("carcast_sender", MODE_PRIVATE);
 
         rgQuality.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(RadioGroup group, int checkedId) {
-                if (checkedId == R.id.rb_720) {
+                if (checkedId == R.id.rb_480) {
+                    maxDim = 854;
+                    baseBitrate = 1200000;
+                } else if (checkedId == R.id.rb_720) {
                     maxDim = 1280;
-                    bitrate = 2500000;
+                    baseBitrate = 2500000;
                 } else if (checkedId == R.id.rb_1080) {
                     maxDim = 1920;
-                    bitrate = 5000000;
+                    baseBitrate = 5000000;
                 } else {
                     maxDim = 2560;
-                    bitrate = 10000000;
+                    baseBitrate = 10000000;
                 }
+                applyBitrate();
+                saveSettings();
+                showSelection();
             }
         });
+
+        rgFps.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(RadioGroup group, int checkedId) {
+                if (checkedId == R.id.rb_fps15) {
+                    fps = 15;
+                } else if (checkedId == R.id.rb_fps24) {
+                    fps = 24;
+                } else if (checkedId == R.id.rb_fps60) {
+                    fps = 60;
+                } else {
+                    fps = 30;
+                }
+                applyBitrate();
+                saveSettings();
+                showSelection();
+            }
+        });
+
+        cbAudio.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(android.widget.CompoundButton buttonView, boolean isChecked) {
+                saveSettings();
+            }
+        });
+
+        restoreSettings();
 
         btnCast.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -177,6 +218,57 @@ public class MainActivity extends Activity implements ScreenCastService.StatusLi
     private void updateCastButton() {
         btnCast.setText(casting ? R.string.stop_cast : R.string.start_cast);
         btnCast.setBackgroundColor(casting ? 0xFFDC2626 : 0xFF2563EB);
+    }
+
+    /** 帧率越高，同样分辨率下码率也要跟着抬一点，不然画面会糊 */
+    private void applyBitrate() {
+        float factor = fps <= 15 ? 0.7f : (fps <= 24 ? 0.9f : (fps <= 30 ? 1.0f : 1.6f));
+        bitrate = (int) (baseBitrate * factor);
+    }
+
+    private void saveSettings() {
+        prefs.edit()
+                .putInt("maxDim", maxDim)
+                .putInt("fps", fps)
+                .putBoolean("audio", cbAudio.isChecked())
+                .apply();
+    }
+
+    private void restoreSettings() {
+        int savedDim = prefs.getInt("maxDim", 1280);
+        int savedFps = prefs.getInt("fps", 30);
+        cbAudio.setChecked(prefs.getBoolean("audio", true));
+        if (savedDim >= 2560) {
+            rgQuality.check(R.id.rb_1440);
+        } else if (savedDim >= 1920) {
+            rgQuality.check(R.id.rb_1080);
+        } else if (savedDim >= 1280) {
+            rgQuality.check(R.id.rb_720);
+        } else {
+            rgQuality.check(R.id.rb_480);
+        }
+        if (savedFps <= 15) {
+            rgFps.check(R.id.rb_fps15);
+        } else if (savedFps <= 24) {
+            rgFps.check(R.id.rb_fps24);
+        } else if (savedFps >= 60) {
+            rgFps.check(R.id.rb_fps60);
+        } else {
+            rgFps.check(R.id.rb_fps30);
+        }
+        applyBitrate();
+        showSelection();
+    }
+
+    /** 让用户在点开始之前就知道这次会推多大、多快 */
+    private void showSelection() {
+        if (casting) {
+            return;
+        }
+        String res = maxDim >= 2560 ? "1440P" : maxDim >= 1920 ? "1080P"
+                : maxDim >= 1280 ? "720P" : "480P";
+        tvStatus.setText("本次设置：" + res + " · " + fps + " 帧 · 约 "
+                + String.format(java.util.Locale.US, "%.1f", bitrate / 1000000f) + "Mbps");
     }
 
     @Override

@@ -6,10 +6,16 @@
     <string name="searching">正在搜索同一 Wi-Fi 下的车机…\n（也可以手动填 IP）</string>
     <string name="ip_title">车机地址</string>
     <string name="ip_hint">例如 192.168.1.23</string>
-    <string name="quality_title">画质</string>
+    <string name="quality_title">分辨率</string>
+    <string name="q_480">省流 · 480P / 1.2Mbps（老车机最稳）</string>
     <string name="q_720">流畅 · 720P / 2.5Mbps（车机性能一般选这个）</string>
     <string name="q_1080">高清 · 1080P / 5Mbps</string>
     <string name="q_1440">超清 · 1440P / 10Mbps（要求车机 Wi-Fi 够快）</string>
+    <string name="fps_title">帧率</string>
+    <string name="fps_15">15 帧</string>
+    <string name="fps_24">24 帧</string>
+    <string name="fps_30">30 帧</string>
+    <string name="fps_60">60 帧</string>
     <string name="audio_option">同时把手机声音送到车机（Android 10+）</string>
     <string name="start_cast">开始投屏</string>
     <string name="stop_cast">停止投屏</string>

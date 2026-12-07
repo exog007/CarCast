@@ -18,6 +18,11 @@ final class H264Encoder {
     private var frameCount: Int64 = 0
     private var lastPtsMs: UInt32 = 0
 
+    /// 系统送来的画面往往比目标尺寸大（iPhone 普遍 1170x2532），
+    /// 这里用 VideoToolbox 自带的缩放器先缩到目标尺寸再编码，不然编码器尺寸对不上直接失败。
+    private var transferSession: VTPixelTransferSession?
+    private var scalePool: CVPixelBufferPool?
+
     /// 0=不转 1=90° 2=180° 3=270°
     var rotation: UInt8 = 0
 
@@ -61,7 +66,10 @@ final class H264Encoder {
 
     func encode(_ sampleBuffer: CMSampleBuffer) {
         guard let session = session,
-              let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+              let source = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+            return
+        }
+        guard let pixelBuffer = fitToTarget(source) else {
             return
         }
         let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
@@ -83,6 +91,44 @@ final class H264Encoder {
             guard status == noErr, let buffer = buffer else { return }
             self?.handleEncodedFrame(buffer, flags: flags)
         }
+    }
+
+    /// 尺寸一致就原样返回，不一致就缩放到目标尺寸
+    private func fitToTarget(_ source: CVPixelBuffer) -> CVPixelBuffer? {
+        if CVPixelBufferGetWidth(source) == Int(width)
+            && CVPixelBufferGetHeight(source) == Int(height) {
+            return source
+        }
+        if transferSession == nil {
+            var created: VTPixelTransferSession?
+            let status = VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault,
+                                                      pixelTransferSessionOut: &created)
+            if status != noErr {
+                return nil
+            }
+            transferSession = created
+        }
+        if scalePool == nil {
+            let attrs: [String: Any] = [
+                kCVPixelBufferPixelFormatTypeKey as String: CVPixelBufferGetPixelFormatType(source),
+                kCVPixelBufferWidthKey as String: Int(width),
+                kCVPixelBufferHeightKey as String: Int(height),
+                kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()
+            ]
+            var created: CVPixelBufferPool?
+            CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attrs as CFDictionary, &created)
+            scalePool = created
+        }
+        guard let pool = scalePool, let session = transferSession else {
+            return nil
+        }
+        var destination: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &destination)
+        guard let output = destination else {
+            return nil
+        }
+        let status = VTPixelTransferSessionTransferImage(session, from: source, to: output)
+        return status == noErr ? output : nil
     }
 
     private func handleEncodedFrame(_ buffer: CMSampleBuffer, flags: VTEncodeInfoFlags) {
@@ -191,5 +237,7 @@ final class H264Encoder {
             VTCompressionSessionInvalidate(session)
         }
         session = nil
+        transferSession = nil
+        scalePool = nil
     }
 }

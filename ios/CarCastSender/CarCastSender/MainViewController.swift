@@ -7,6 +7,12 @@ final class MainViewController: UIViewController {
     private let hostField = UITextField()
     private let statusLabel = UILabel()
     private var picker: RPSystemBroadcastPickerView?
+    private var resSegment: UISegmentedControl?
+    private var fpsSegment: UISegmentedControl?
+
+    /// 与 UISegmentedControl 下标一一对应，0 表示不压缩
+    private let resOptions: [Int] = [854, 1280, 1920, 0]
+    private let fpsOptions: [Int] = [15, 24, 30, 60]
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -14,6 +20,7 @@ final class MainViewController: UIViewController {
         view.backgroundColor = .systemGroupedBackground
         buildUI()
         loadSavedHost()
+        loadQuality()
     }
 
     private func buildUI() {
@@ -76,6 +83,36 @@ final class MainViewController: UIViewController {
             + "\(CastConfig.defaultHost):\(CastConfig.defaultPort)"
         stack.addArrangedSubview(effective)
 
+        let resLabel = UILabel()
+        resLabel.text = "分辨率"
+        resLabel.font = .boldSystemFont(ofSize: 15)
+        stack.addArrangedSubview(resLabel)
+
+        let resSegment = UISegmentedControl(items: ["480P", "720P", "1080P", "原始"])
+        resSegment.selectedSegmentIndex = 1
+        resSegment.addTarget(self, action: #selector(qualityChanged), for: .valueChanged)
+        self.resSegment = resSegment
+        stack.addArrangedSubview(resSegment)
+
+        let fpsLabel = UILabel()
+        fpsLabel.text = "帧率"
+        fpsLabel.font = .boldSystemFont(ofSize: 15)
+        stack.addArrangedSubview(fpsLabel)
+
+        let fpsSegment = UISegmentedControl(items: ["15", "24", "30", "60"])
+        fpsSegment.selectedSegmentIndex = 2
+        fpsSegment.addTarget(self, action: #selector(qualityChanged), for: .valueChanged)
+        self.fpsSegment = fpsSegment
+        stack.addArrangedSubview(fpsSegment)
+
+        let qualityNote = UILabel()
+        qualityNote.numberOfLines = 0
+        qualityNote.font = .systemFont(ofSize: 12)
+        qualityNote.textColor = .secondaryLabel
+        qualityNote.text = "车机性能一般选 720P + 30 帧。\n"
+            + "免费账号自签时扩展读不到这里的档位，实际生效的是出包时写死的值（见包名）。"
+        stack.addArrangedSubview(qualityNote)
+
         let picker = RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 240, height: 56))
         picker.translatesAutoresizingMaskIntoConstraints = false
         picker.showsMicrophoneButton = false
@@ -108,6 +145,28 @@ final class MainViewController: UIViewController {
     private func loadSavedHost() {
         let config = CastConfig.loadHost()
         hostField.text = config.host
+    }
+
+    private func loadQuality() {
+        let quality = CastConfig.loadQuality()
+        if let index = resOptions.firstIndex(of: quality.maxDim) {
+            resSegment?.selectedSegmentIndex = index
+        } else {
+            resSegment?.selectedSegmentIndex = 3
+        }
+        if let index = fpsOptions.firstIndex(of: quality.fps) {
+            fpsSegment?.selectedSegmentIndex = index
+        } else {
+            fpsSegment?.selectedSegmentIndex = 2
+        }
+    }
+
+    @objc private func qualityChanged() {
+        let maxDim = resOptions[max(0, resSegment?.selectedSegmentIndex ?? 1)]
+        let fps = fpsOptions[max(0, fpsSegment?.selectedSegmentIndex ?? 2)]
+        CastConfig.saveQuality(maxDim: maxDim, fps: fps)
+        let resText = maxDim == 0 ? "原始" : (maxDim >= 1920 ? "1080P" : (maxDim >= 1280 ? "720P" : "480P"))
+        statusLabel.text = "已设为 \(resText) · \(fps) 帧（自签版本需用对应档位的包）"
     }
 
     override func viewDidAppear(_ animated: Bool) {

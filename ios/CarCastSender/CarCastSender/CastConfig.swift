@@ -13,6 +13,11 @@ enum CastConfig {
     /// 想换成自己的车机/电脑 IP：改这一行重新出包，
     /// 或在 GitHub Actions 里手动触发并填 host 参数（工作流会自动替换这一行）。
     static let defaultHost = "192.168.100.38"
+
+    /// 默认分辨率上限（最长边像素，0 表示不压缩用原始分辨率）和帧率。
+    /// 出包时可以按包覆盖，见 GitHub Actions 的 maxdim / fps 参数。
+    static let defaultMaxDim = 1280
+    static let defaultFps = 30
     static let defaultPort = CastPacket.defaultPort
 
     /// App 与广播扩展共享的 App Group ID，没开启就保持原样
@@ -39,5 +44,25 @@ enum CastConfig {
             return (host, port > 0 ? port : Int(defaultPort))
         }
         return (defaultHost, Int(defaultPort))
+    }
+
+    static func saveQuality(maxDim: Int, fps: Int) {
+        UserDefaults.standard.set(maxDim, forKey: "maxDim")
+        UserDefaults.standard.set(fps, forKey: "fps")
+        groupDefaults?.set(maxDim, forKey: "maxDim")
+        groupDefaults?.set(fps, forKey: "fps")
+    }
+
+    /// 扩展进程里只有开了 App Group 才读得到用户选的档位，否则用出包时写死的值
+    static func loadQuality() -> (maxDim: Int, fps: Int) {
+        if let group = groupDefaults, group.object(forKey: "maxDim") != nil {
+            let fps = group.integer(forKey: "fps")
+            return (group.integer(forKey: "maxDim"), fps > 0 ? fps : defaultFps)
+        }
+        if UserDefaults.standard.object(forKey: "maxDim") != nil {
+            let fps = UserDefaults.standard.integer(forKey: "fps")
+            return (UserDefaults.standard.integer(forKey: "maxDim"), fps > 0 ? fps : defaultFps)
+        }
+        return (defaultMaxDim, defaultFps)
     }
 }

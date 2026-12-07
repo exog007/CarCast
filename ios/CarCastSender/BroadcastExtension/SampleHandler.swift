@@ -11,6 +11,8 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var streamer: Streamer?
     private var encoder: H264Encoder?
     private var connecting = false
+    private var targetFps = 30
+    private var lastKeptFrame: CFAbsoluteTime = 0
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         // 真正的连接在拿到第一帧、知道分辨率后再建立
@@ -36,6 +38,14 @@ final class SampleHandler: RPBroadcastSampleHandler {
             return
         }
 
+        // 系统固定按 60 帧上送，用户选了低帧率就在这里丢帧，省编码器和车机的力气
+        let interval = 1.0 / Double(max(1, targetFps))
+        let now = CFAbsoluteTimeGetCurrent()
+        if lastKeptFrame > 0, now - lastKeptFrame < interval * 0.9 {
+            return
+        }
+        lastKeptFrame = now
+
         let rotation = Self.rotationQuadrant(from: sampleBuffer)
 
         var startSize: CGSize?
@@ -60,9 +70,21 @@ final class SampleHandler: RPBroadcastSampleHandler {
     }
 
     private func setup(size: CGSize) {
-        // H.264 4:2:0 要求宽高为偶数，向下取整到偶数，避免个别机型编码器创建失败
-        let rawWidth = size.width.rounded()
-        let rawHeight = size.height.rounded()
+        let quality = CastConfig.loadQuality()
+        let maxDim = quality.maxDim
+        targetFps = max(1, quality.fps)
+
+        // 按用户选的档位等比缩到最长边不超过 maxDim，再向下取整到偶数
+        var rawWidth = size.width.rounded()
+        var rawHeight = size.height.rounded()
+        if maxDim > 0 {
+            let longest = max(rawWidth, rawHeight)
+            if longest > CGFloat(maxDim) {
+                let scale = CGFloat(maxDim) / longest
+                rawWidth = (rawWidth * scale).rounded()
+                rawHeight = (rawHeight * scale).rounded()
+            }
+        }
         let width = Int32(max(16, (rawWidth / 2).rounded(.down) * 2))
         let height = Int32(max(16, (rawHeight / 2).rounded(.down) * 2))
 
@@ -76,7 +98,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         let streamer = Streamer(host: host, port: port)
         let helloOK = streamer.connectAndHello(name: UIDevice.current.name,
                                                width: Int(width), height: Int(height),
-                                               dpi: 160, rotation: 0, fps: 30, audio: false)
+                                               dpi: 160, rotation: 0, fps: targetFps, audio: false)
         if !helloOK {
             NSLog("[CarCast] connect failed: %@:%d", host, Int(port))
             lock.lock()
@@ -85,12 +107,13 @@ final class SampleHandler: RPBroadcastSampleHandler {
             return
         }
 
-        // 码率按分辨率估算，720P 约 3Mbps，1080P 约 6Mbps，封顶 8Mbps
+        // 码率按分辨率估算，720P 约 3Mbps，1080P 约 6Mbps；高帧率再加一半，封顶 8Mbps
         let pixels = Double(width) * Double(height)
-        let bitrate = Int(min(8_000_000, max(2_000_000, pixels * 3.2)))
+        let fpsFactor = targetFps >= 45 ? 1.5 : 1.0
+        let bitrate = Int(min(8_000_000, max(1_200_000, pixels * 3.2 * fpsFactor)))
 
         guard let encoder = H264Encoder(width: width, height: height,
-                                        bitrate: bitrate, fps: 30, streamer: streamer) else {
+                                        bitrate: bitrate, fps: targetFps, streamer: streamer) else {
             lock.lock()
             connecting = false
             lock.unlock()

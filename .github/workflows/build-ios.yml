@@ -2,7 +2,10 @@ name: Build iOS IPA
 
 # 在 GitHub 的 macOS runner 上生成 ipa。
 # - unsigned：免签名，产物需要用 Sideloadly / AltStore / 爱思助手 用自己的 Apple ID 重签（免费账号可用）
-# - signed  ：需要仓库 Secrets 里配好证书、描述文件和 Team ID（付费开发者账号）
+#             免费账号拿不到 App Group，广播扩展读不到 App 里选的画质和 IP，
+#             所以这里按不同「分辨率 + 帧率」分别出包，装哪个档位就用哪个。
+# - signed  ：需要仓库 Secrets 里配好证书、描述文件和 Team ID（付费开发者账号），
+#             这种包里扩展能读到 App 内设置，装一个就够。
 
 on:
   workflow_dispatch:
@@ -12,9 +15,17 @@ on:
         type: boolean
         default: false
       host:
-        description: '兜底 IP（自签版本扩展读不到 App 里填的值，就用这个；填接收端的局域网 IP）'
+        description: '兜底 IP（自签版本扩展读不到 App 里填的值，就用这个）'
         type: string
         default: '192.168.100.38'
+      maxdim:
+        description: '已签名包的默认分辨率上限（854 / 1280 / 1920，0=原始）'
+        type: string
+        default: '1280'
+      fps:
+        description: '已签名包的默认帧率（15 / 24 / 30 / 60）'
+        type: string
+        default: '30'
   push:
     branches: [ main ]
     paths:
@@ -23,9 +34,25 @@ on:
 
 jobs:
   unsigned:
-    name: 未签名 ipa
+    name: 未签名 ${{ matrix.label }}
     runs-on: macos-15
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: 480p30
+            maxdim: '854'
+            fps: '30'
+          - label: 720p30
+            maxdim: '1280'
+            fps: '30'
+          - label: 720p60
+            maxdim: '1280'
+            fps: '60'
+          - label: 1080p30
+            maxdim: '1920'
+            fps: '30'
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -38,14 +65,16 @@ jobs:
       - name: 安装 xcodegen
         run: brew install xcodegen
 
-      - name: 写入兜底 IP
+      - name: 写入兜底 IP 与画质档位
         working-directory: ios/CarCastSender
         run: |
           set -e
           HOST="${{ inputs.host }}"
           if [ -z "$HOST" ]; then HOST="192.168.100.38"; fi
           sed -i '' "s/static let defaultHost = \".*\"/static let defaultHost = \"$HOST\"/" CarCastSender/CastConfig.swift
-          grep -n "defaultHost" CarCastSender/CastConfig.swift
+          sed -i '' "s/static let defaultMaxDim = .*/static let defaultMaxDim = ${{ matrix.maxdim }}/" CarCastSender/CastConfig.swift
+          sed -i '' "s/static let defaultFps = .*/static let defaultFps = ${{ matrix.fps }}/" CarCastSender/CastConfig.swift
+          grep -n "defaultHost\|defaultMaxDim\|defaultFps" CarCastSender/CastConfig.swift
 
       - name: 生成 Xcode 工程
         working-directory: ios/CarCastSender
@@ -81,14 +110,14 @@ jobs:
           rm -rf build/Payload
           mkdir -p build/Payload
           cp -R "$APP" build/Payload/
-          ( cd build && zip -qry CarCast-unsigned.ipa Payload )
-          ls -lh build/CarCast-unsigned.ipa
+          ( cd build && zip -qry "CarCast-${{ matrix.label }}.ipa" Payload )
+          ls -lh "build/CarCast-${{ matrix.label }}.ipa"
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
-          name: CarCast-unsigned-ipa
-          path: ios/CarCastSender/build/CarCast-unsigned.ipa
+          name: CarCast-ipa-${{ matrix.label }}
+          path: ios/CarCastSender/build/CarCast-${{ matrix.label }}.ipa
           if-no-files-found: error
 
   signed:
@@ -103,14 +132,20 @@ jobs:
       - name: 安装 xcodegen
         run: brew install xcodegen
 
-      - name: 写入兜底 IP
+      - name: 写入兜底 IP 与画质档位
         working-directory: ios/CarCastSender
         run: |
           set -e
           HOST="${{ inputs.host }}"
           if [ -z "$HOST" ]; then HOST="192.168.100.38"; fi
+          MAXDIM="${{ inputs.maxdim }}"
+          if [ -z "$MAXDIM" ]; then MAXDIM="1280"; fi
+          FPS="${{ inputs.fps }}"
+          if [ -z "$FPS" ]; then FPS="30"; fi
           sed -i '' "s/static let defaultHost = \".*\"/static let defaultHost = \"$HOST\"/" CarCastSender/CastConfig.swift
-          grep -n "defaultHost" CarCastSender/CastConfig.swift
+          sed -i '' "s/static let defaultMaxDim = .*/static let defaultMaxDim = $MAXDIM/" CarCastSender/CastConfig.swift
+          sed -i '' "s/static let defaultFps = .*/static let defaultFps = $FPS/" CarCastSender/CastConfig.swift
+          grep -n "defaultHost\|defaultMaxDim\|defaultFps" CarCastSender/CastConfig.swift
 
       - name: 导入签名证书
         env:
