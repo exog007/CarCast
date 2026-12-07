@@ -1,11 +1,24 @@
 @echo off
-chcp 65001 >nul
 cd /d "%~dp0"
-echo CarCast Windows 测试接收端
-echo.
-java -jar CarCast-WinTest.jar %*
-if errorlevel 1 (
-  echo.
-  echo 启动失败：请确认已安装 JDK 17 或以上（java -version 能出结果）
-)
+where java >nul 2>nul
+if errorlevel 1 goto nojava
+if not exist "CarCast-WinTest.jar" goto nojar
+java -jar "CarCast-WinTest.jar" %*
+if errorlevel 1 goto failed
+exit /b 0
+
+:nojava
+echo [ERROR] Java not found. Please install JDK 17 or newer first.
+echo         Download: https://adoptium.net/temurin/releases/
+goto end
+
+:nojar
+echo [ERROR] CarCast-WinTest.jar is missing. Keep all files in the same folder.
+goto end
+
+:failed
+echo [ERROR] Program exited abnormally, see the message above.
+
+:end
 pause
+exit /b 1

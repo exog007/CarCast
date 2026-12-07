@@ -3,6 +3,9 @@
 # 脚本换行符必须固定，否则在 Mac / GitHub runner 上跑会报 $'\r'
 *.sh   text eol=lf
 *.ps1  text eol=crlf
+# .bat 必须是 CRLF，否则 cmd 会把多行拼成一条，报 "ast 不是内部或外部命令"
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
 *.yml  text eol=lf
 *.yaml text eol=lf
 *.pbxproj text eol=lf
