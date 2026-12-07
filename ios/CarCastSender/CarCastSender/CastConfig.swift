@@ -8,7 +8,11 @@ import Foundation
 /// 3. 这里的兜底值 —— 最省事的做法：直接把下面改成车机屏幕上显示的 IP
 enum CastConfig {
 
-    static let defaultHost = "192.168.43.1"
+    /// 兜底地址。自签安装时 App Group 不可用（免费账号不支持），
+    /// 扩展读不到 App 里填的地址，最终就用这个值。
+    /// 想换成自己的车机/电脑 IP：改这一行重新出包，
+    /// 或在 GitHub Actions 里手动触发并填 host 参数（工作流会自动替换这一行）。
+    static let defaultHost = "192.168.100.38"
     static let defaultPort = CastPacket.defaultPort
 
     /// App 与广播扩展共享的 App Group ID，没开启就保持原样

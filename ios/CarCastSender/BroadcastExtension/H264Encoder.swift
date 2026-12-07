@@ -157,6 +157,10 @@ final class H264Encoder {
         guard let ppsFinal = ppsData else {
             return
         }
+        // 参数集没变就不要再发：接收端每收到一次 CSD 都会重建解码器，每秒两次必然卡
+        if let oldSps = sps, let oldPps = pps, oldSps == spsData, oldPps == ppsFinal {
+            return
+        }
         sps = spsData
         pps = ppsFinal
         streamer.sendVideoCsd(sps: spsData, pps: ppsFinal)

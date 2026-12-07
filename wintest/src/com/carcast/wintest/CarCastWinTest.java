@@ -30,8 +30,11 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -593,6 +596,103 @@ public final class CarCastWinTest {
 
     // ---------------------------------------------------------------- 接收端核心
 
+    /**
+     * 定时往局域网广播自己的存在，和安卓接收端同一套格式：
+     * CARCAST2|名字|端口|宽|高
+     * 手机端（尤其是 iOS 扩展拿不到共享配置时）靠这个自动找到电脑。
+     */
+    static final class Beacon {
+        private final int port;
+        private final int width;
+        private final int height;
+        private volatile boolean running;
+        private Thread thread;
+
+        Beacon(int port, int width, int height) {
+            this.port = port;
+            this.width = width;
+            this.height = height;
+        }
+
+        void start() {
+            if (running) {
+                return;
+            }
+            running = true;
+            thread = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    loop();
+                }
+            }, "carcast-beacon");
+            thread.setDaemon(true);
+            thread.start();
+        }
+
+        private void loop() {
+            DatagramSocket socket = null;
+            try {
+                socket = new DatagramSocket();
+                socket.setBroadcast(true);
+                String msg = CastProtocol.BEACON_PREFIX + "|CarCast WinTest|" + port
+                        + "|" + width + "|" + height;
+                byte[] data = msg.getBytes(StandardCharsets.UTF_8);
+                while (running) {
+                    for (InetAddress addr : broadcastAddresses()) {
+                        try {
+                            socket.send(new DatagramPacket(data, data.length, addr,
+                                    CastProtocol.DISCOVERY_PORT));
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    try {
+                        Thread.sleep(1500L);
+                    } catch (InterruptedException e) {
+                        break;
+                    }
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (socket != null) {
+                    socket.close();
+                }
+            }
+        }
+
+        void stop() {
+            running = false;
+            if (thread != null) {
+                thread.interrupt();
+                thread = null;
+            }
+        }
+
+        private static List<InetAddress> broadcastAddresses() {
+            List<InetAddress> out = new ArrayList<InetAddress>();
+            try {
+                out.add(InetAddress.getByName("255.255.255.255"));
+            } catch (Exception ignored) {
+            }
+            try {
+                Enumeration<NetworkInterface> ifs = NetworkInterface.getNetworkInterfaces();
+                while (ifs != null && ifs.hasMoreElements()) {
+                    NetworkInterface nif = ifs.nextElement();
+                    if (!nif.isUp() || nif.isLoopback()) {
+                        continue;
+                    }
+                    for (InterfaceAddress ia : nif.getInterfaceAddresses()) {
+                        InetAddress b = ia.getBroadcast();
+                        if (b != null && b instanceof Inet4Address) {
+                            out.add(b);
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            return out;
+        }
+    }
+
     static final class Receiver {
 
         interface Callback {
@@ -612,6 +712,7 @@ public final class CarCastWinTest {
 
         private volatile boolean running;
         private ServerSocket server;
+        private Beacon beacon;
         private volatile Socket client;
         private volatile Player player;
         private volatile int playerWidth;
@@ -656,10 +757,17 @@ public final class CarCastWinTest {
             for (String ip : localIpv4()) {
                 cb.log("手机端请填：" + ip);
             }
+            beacon = new Beacon(opts.port, 1920, 1080);
+            beacon.start();
+            cb.log("已在局域网广播（端口 " + CastProtocol.DISCOVERY_PORT + "），手机端可自动发现");
         }
 
         void stop() {
             running = false;
+            if (beacon != null) {
+                beacon.stop();
+                beacon = null;
+            }
             closeQuietly(client);
             Player p = player;
             if (p != null) {

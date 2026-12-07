@@ -44,12 +44,14 @@ final class MainViewController: UIViewController {
         tip.textColor = .secondaryLabel
         tip.text = """
         使用步骤：
-        1. 车机端打开 CarCast 车机端，记下屏幕上的 IP
-        2. 手机和车机连同一个 Wi-Fi
-        3. 下面填好 IP，点「开始投屏」调起系统面板，再点「开始直播」
+        1. 电脑/车机端打开接收端，记下屏幕上的 IP
+        2. 手机和它在同一个 Wi-Fi
+        3. 先点「测试连接」确认通，再点下面的系统面板选「开始直播」
         4. 从控制中心也能随时开始/停止
 
-        如果连不上，把 CastConfig.swift 里的 defaultHost 改成车机 IP 重新编译，最稳。
+        注意：免费 Apple ID 自签时 App Group 不可用，
+        上框里填的地址只有付费账号才会被扩展读到；
+        自签版本请以"扩展实际会连的地址"那行为准。
         """
         stack.addArrangedSubview(tip)
 
@@ -65,6 +67,14 @@ final class MainViewController: UIViewController {
         hostField.autocorrectionType = .no
         hostField.delegate = self
         stack.addArrangedSubview(hostField)
+
+        let effective = UILabel()
+        effective.numberOfLines = 0
+        effective.font = .systemFont(ofSize: 12)
+        effective.textColor = .secondaryLabel
+        effective.text = "扩展实际会连：先自动发现（1.2 秒），找不到就用 "
+            + "\(CastConfig.defaultHost):\(CastConfig.defaultPort)"
+        stack.addArrangedSubview(effective)
 
         let picker = RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 240, height: 56))
         picker.translatesAutoresizingMaskIntoConstraints = false
@@ -82,6 +92,12 @@ final class MainViewController: UIViewController {
         startButton.addTarget(self, action: #selector(startTapped), for: .touchUpInside)
         stack.addArrangedSubview(startButton)
 
+        let testButton = UIButton(type: .system)
+        testButton.setTitle("测试连接（先点这个）", for: .normal)
+        testButton.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
+        testButton.addTarget(self, action: #selector(testTapped), for: .touchUpInside)
+        stack.addArrangedSubview(testButton)
+
         statusLabel.numberOfLines = 0
         statusLabel.font = .systemFont(ofSize: 13)
         statusLabel.textColor = .secondaryLabel
@@ -92,6 +108,29 @@ final class MainViewController: UIViewController {
     private func loadSavedHost() {
         let config = CastConfig.loadHost()
         hostField.text = config.host
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // 让系统把"允许访问本地网络"的弹窗弹出来，扩展才有权限发包
+        LanProbe.pokeLocalNetwork()
+    }
+
+    @objc private func testTapped() {
+        view.endEditing(true)
+        saveHost()
+        var host = hostField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if host.isEmpty {
+            host = CastConfig.defaultHost
+        }
+        let target = host
+        statusLabel.text = "正在测试 \(target):\(CastPacket.defaultPort) …"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = LanProbe.tcpTest(host: target, port: CastPacket.defaultPort)
+            DispatchQueue.main.async {
+                self?.statusLabel.text = result
+            }
+        }
     }
 
     @objc private func startTapped() {

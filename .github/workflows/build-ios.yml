@@ -11,6 +11,10 @@ on:
         description: '构建已签名 ipa（需要先配好 Secrets，否则请留 false）'
         type: boolean
         default: false
+      host:
+        description: '兜底 IP（自签版本扩展读不到 App 里填的值，就用这个；填接收端的局域网 IP）'
+        type: string
+        default: '192.168.100.38'
   push:
     branches: [ main ]
     paths:
@@ -33,6 +37,15 @@ jobs:
 
       - name: 安装 xcodegen
         run: brew install xcodegen
+
+      - name: 写入兜底 IP
+        working-directory: ios/CarCastSender
+        run: |
+          set -e
+          HOST="${{ inputs.host }}"
+          if [ -z "$HOST" ]; then HOST="192.168.100.38"; fi
+          sed -i '' "s/static let defaultHost = \".*\"/static let defaultHost = \"$HOST\"/" CarCastSender/CastConfig.swift
+          grep -n "defaultHost" CarCastSender/CastConfig.swift
 
       - name: 生成 Xcode 工程
         working-directory: ios/CarCastSender
@@ -89,6 +102,15 @@ jobs:
 
       - name: 安装 xcodegen
         run: brew install xcodegen
+
+      - name: 写入兜底 IP
+        working-directory: ios/CarCastSender
+        run: |
+          set -e
+          HOST="${{ inputs.host }}"
+          if [ -z "$HOST" ]; then HOST="192.168.100.38"; fi
+          sed -i '' "s/static let defaultHost = \".*\"/static let defaultHost = \"$HOST\"/" CarCastSender/CastConfig.swift
+          grep -n "defaultHost" CarCastSender/CastConfig.swift
 
       - name: 导入签名证书
         env:
