@@ -26,7 +26,7 @@
 | type | 名称 | 方向 | 载荷 |
 |---|---|---|---|
 | 1 | HELLO | 手机→车机 | `key=value;` 文本，见下 |
-| 2 | HELLO_ACK | 车机→手机 | `ok=1;w=1920;h=720;port=27100;v=1` |
+| 2 | HELLO_ACK | 车机→手机 | `ok=1;w=1920;h=720;port=27100;v=1;maxdim=1280;fps=30` |
 | 3 | VIDEO_CSD | 手机→车机 | `[u16 spsLen][sps][u16 ppsLen][pps]` |
 | 4 | VIDEO_FRAME | 手机→车机 | 一个 H.264 access unit，**Annex-B** |
 | 5 | AUDIO_CSD | 手机→车机 | AAC AudioSpecificConfig 原始字节 |
@@ -45,6 +45,11 @@ name=Pixel 8;w=1080;h=2400;dpi=420;rot=0;fps=30;audio=aac;v=1
 - `audio`：`aac` 或 `none`
 
 接收端必须**先回 HELLO_ACK 再收帧**，手机端以此判断连接是否真的可用。
+
+ACK 里还可以带两类可选字段，手机读到后会照做（不读也不影响老版本）：
+
+- `maxdim`：车机愿意解的最大边像素，`0` 或不带表示不限。手机取自己设置和这个值的较小者，重算尺寸后**再发一次 HELLO**，然后按新尺寸开编码器。
+- `fps`：车机愿意收的帧率上限，`0` 或不带表示不限。
 
 ## 3. 视频码流约定
 
