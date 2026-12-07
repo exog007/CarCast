@@ -1,14 +1,14 @@
 name: Build iOS IPA
 
-# 用途：在 GitHub 的 macOS runner 上生成 ipa
-# - unsigned：免签名，产物需要用 Sideloadly / AltStore / 爱思助手 用自己的 Apple ID 重签
-# - signed  ：需要在仓库 Secrets 里配好证书和描述文件（见 README）
+# 在 GitHub 的 macOS runner 上生成 ipa。
+# - unsigned：免签名，产物需要用 Sideloadly / AltStore / 爱思助手 用自己的 Apple ID 重签（免费账号可用）
+# - signed  ：需要仓库 Secrets 里配好证书、描述文件和 Team ID（付费开发者账号）
 
 on:
   workflow_dispatch:
     inputs:
       sign:
-        description: '签名构建（需要配好 Secrets，否则只用 unsigned）'
+        description: '构建已签名 ipa（需要先配好 Secrets，否则请留 false）'
         type: boolean
         default: false
   push:
@@ -20,13 +20,13 @@ on:
 jobs:
   unsigned:
     name: 未签名 ipa
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
 
-      - name: Xcode 版本
+      - name: 环境信息
         run: |
           xcodebuild -version
           xcode-select -p
@@ -47,6 +47,7 @@ jobs:
             -scheme CarCastSender \
             -configuration Release \
             -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -59,10 +60,11 @@ jobs:
           set -e
           APP=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
           if [ -z "$APP" ]; then
-            echo "没找到 .app，编译大概率失败了，看上一步日志"
+            echo "没找到 .app，编译大概失败了，看上面那一步的日志"
             exit 1
           fi
           echo "app = $APP"
+          ls -R "$APP/PlugIns" || true
           rm -rf build/Payload
           mkdir -p build/Payload
           cp -R "$APP" build/Payload/
@@ -79,8 +81,8 @@ jobs:
   signed:
     name: 已签名 ipa
     if: ${{ inputs.sign == true }}
-    runs-on: macos-14
-    timeout-minutes: 30
+    runs-on: macos-15
+    timeout-minutes: 40
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -96,7 +98,7 @@ jobs:
         run: |
           set -e
           if [ -z "$CERT_BASE64" ]; then
-            echo "缺少 BUILD_CERTIFICATE_BASE64，跳过签名构建"
+            echo "缺少 BUILD_CERTIFICATE_BASE64"
             exit 1
           fi
           CERT_PATH=$RUNNER_TEMP/cert.p12
@@ -110,6 +112,7 @@ jobs:
           security list-keychain -d user -s "$KEYCHAIN"
 
       - name: 安装描述文件
+        id: profile
         env:
           PROFILE_BASE64: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
         run: |
@@ -118,10 +121,16 @@ jobs:
             echo "缺少 PROVISIONING_PROFILE_BASE64"
             exit 1
           fi
-          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
-          echo -n "$PROFILE_BASE64" | base64 --decode -o ~/Library/MobileDevice/Provisioning\ Profiles/carcast.mobileprovision
+          DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
+          mkdir -p "$DIR"
+          echo -n "$PROFILE_BASE64" | base64 --decode -o "$RUNNER_TEMP/p.mobileprovision"
+          UUID=$(security cms -D -i "$RUNNER_TEMP/p.mobileprovision" | plutil -extract UUID raw -)
+          NAME=$(security cms -D -i "$RUNNER_TEMP/p.mobileprovision" | plutil -extract Name raw -)
+          cp "$RUNNER_TEMP/p.mobileprovision" "$DIR/$UUID.mobileprovision"
+          echo "profile name = $NAME"
+          echo "PROFILE_NAME=$NAME" >> "$GITHUB_ENV"
 
-      - name: 生成工程并编译
+      - name: 生成工程并归档
         working-directory: ios/CarCastSender
         env:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -133,18 +142,40 @@ jobs:
             -scheme CarCastSender \
             -configuration Release \
             -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -archivePath build/CarCastSender.xcarchive \
             DEVELOPMENT_TEAM="$TEAM_ID" \
             CODE_SIGN_STYLE=Manual \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
             archive
 
       - name: 导出 ipa
         working-directory: ios/CarCastSender
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -e
+          cat > build/ExportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>development</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>compileBitcode</key><false/>
+            <key>stripSwiftSymbols</key><true/>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>com.carcast.sender</key><string>${PROFILE_NAME}</string>
+              <key>com.carcast.sender.BroadcastExtension</key><string>${PROFILE_NAME}</string>
+            </dict>
+          </dict>
+          </plist>
+          EOF
           xcodebuild -exportArchive \
             -archivePath build/CarCastSender.xcarchive \
-            -exportOptionsPlist ExportOptions.plist \
+            -exportOptionsPlist build/ExportOptions.plist \
             -exportPath build/ipa
           ls -lh build/ipa
 
